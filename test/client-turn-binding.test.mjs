@@ -162,6 +162,22 @@ function tailProps(sessionId, turn, range) {
 	return { sessionId, turn: location, seq: range === undefined ? 0 : range[1], openFile() {} };
 }
 
+/** 在按钮内部找标签文本（按 className 找，不依赖固定层数：0.1.18 在标签前插了序号）。 */
+function labelOf(button) {
+	let found;
+	const walk = (node) => {
+		if (found !== undefined || node === null || typeof node !== "object") return;
+		if (Array.isArray(node)) { node.forEach(walk); return; }
+		if (node.props !== undefined && node.props.className === "dsh-suggest-label") {
+			found = node.props.title;
+			return;
+		}
+		walk(node.props?.children);
+	};
+	walk(button.props.children);
+	return found;
+}
+
 /** 数一下渲染结果里画了几个建议按钮。 */
 function buttonLabels(vnode) {
 	if (vnode === null || vnode === undefined) return [];
@@ -170,8 +186,23 @@ function buttonLabels(vnode) {
 		if (node === null || typeof node !== "object") return;
 		if (Array.isArray(node)) { node.forEach(walk); return; }
 		if (node.props !== undefined && node.props.className === "dsh-suggest-btn") {
-			// 标签文本挂在第一层 span 的 title 上（同 actionItem 里的结构）。
-			found.push(node.props.children[0].props.children[0].props.title);
+			found.push(labelOf(node) ?? "<没有标签>");
+			return;
+		}
+		walk(node.props?.children);
+	};
+	walk(vnode);
+	return found;
+}
+
+/** 收集所有建议按钮上的某个 prop（用来断言序号与快捷键标注）。 */
+function buttonProps(vnode, propName) {
+	const found = [];
+	const walk = (node) => {
+		if (node === null || typeof node !== "object") return;
+		if (Array.isArray(node)) { node.forEach(walk); return; }
+		if (node.props !== undefined && node.props.className === "dsh-suggest-btn") {
+			found.push(node.props[propName]);
 			return;
 		}
 		walk(node.props?.children);
@@ -265,4 +296,59 @@ test("认领过的建议不会再被别的轮次认领一次", () => {
 	mountCapture(resultProps("s-l", "c-13", ["只属于第二轮"], 30));
 	assert.deepEqual(buttonLabels(mountTail(tailProps("s-l", 2, [20, 40])).vnode), ["只属于第二轮"]);
 	assert.deepEqual(buttonLabels(mountTail(tailProps("s-l", 3, [40, 60])).vnode), []);
+});
+
+// ---------- 序号与快捷键标注 ----------
+
+/** 收集界面上画出来的序号文本，按渲染顺序。 */
+function numberTexts(vnode) {
+	const found = [];
+	const walk = (node) => {
+		if (node === null || typeof node !== "object") return;
+		if (Array.isArray(node)) { node.forEach(walk); return; }
+		if (node.props !== undefined && node.props.className === "dsh-suggest-num") {
+			const kids = Array.isArray(node.props.children) ? node.props.children : [node.props.children];
+			found.push(String(kids[0]));
+			return;
+		}
+		walk(node.props?.children);
+	};
+	walk(vnode);
+	return found;
+}
+
+test("每条建议带从 1 开始的序号，并把同一个数字标成快捷键", () => {
+	runTurn("s-num", "c-num", 1, ["甲", "乙", "丙"]);
+	const tail = mountTail(tailProps("s-num", 1));
+	assert.deepEqual(numberTexts(tail.vnode), ["1", "2", "3"]);
+	assert.deepEqual(buttonProps(tail.vnode, "aria-keyshortcuts"), ["1", "2", "3"]);
+});
+
+test("序号放在标签前面：扫读时先看到第几条，再看到内容", () => {
+	runTurn("s-num2", "c-num2", 1, ["唯一一条"]);
+	const tail = mountTail(tailProps("s-num2", 1));
+	const row = findRow(tail.vnode);
+	assert.equal(row[0].props.className, "dsh-suggest-num", "序号应是这一行的第一个元素");
+	assert.equal(row[1].props.className, "dsh-suggest-label", "标签紧随其后");
+});
+
+/** 取第一行按钮内部的直接子元素。 */
+function findRow(vnode) {
+	let row;
+	const walk = (node) => {
+		if (row !== undefined || node === null || typeof node !== "object") return;
+		if (Array.isArray(node)) { node.forEach(walk); return; }
+		if (node.props !== undefined && node.props.className === "dsh-suggest-row") {
+			row = node.props.children;
+			return;
+		}
+		walk(node.props?.children);
+	};
+	walk(vnode);
+	return row ?? [];
+}
+
+test("一条建议时序号也是 1，不会因为只有一条就省掉", () => {
+	runTurn("s-num3", "c-num3", 1, ["就一条"]);
+	assert.deepEqual(numberTexts(mountTail(tailProps("s-num3", 1)).vnode), ["1"]);
 });

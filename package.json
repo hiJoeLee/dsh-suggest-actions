@@ -1,6 +1,6 @@
 {
   "name": "dsh-suggest-actions",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "在每条回复末尾附上模型推荐的下一步动作：点一下直接作为消息发出，或填入输入框改完再发。Clickable next-step suggestions under every reply — click to send, or fill the composer and edit first.",
   "type": "module",
   "main": "lib/index.js",
